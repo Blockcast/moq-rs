@@ -341,10 +341,48 @@ pub struct Session {
     setup_params: KeyValuePairs,
 }
 
+/// Handle that queues a GOAWAY on a session's control stream.
+///
+/// Take it with [`Session::go_away_sender`] before `Session::run` consumes the session.
+#[derive(Clone)]
+pub struct GoAwaySender {
+    outgoing: Queue<Message>,
+    request_id: RequestId,
+}
+
+impl GoAwaySender {
+    /// Queue a GOAWAY naming `uri` as the New Session URI; `run_send` writes it to the control stream.
+    ///
+    /// `timeout` is how long the caller will wait before it closes the session.
+    /// The library does not close the session or reject later requests itself.
+    pub fn send(
+        &mut self,
+        uri: impl Into<String>,
+        timeout: std::time::Duration,
+    ) -> Result<(), SessionError> {
+        let goaway = message::GoAway {
+            uri: crate::coding::SessionUri(uri.into()),
+            timeout: u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX),
+            request_id: Some(self.request_id.first_unseen_incoming()?),
+        };
+        self.outgoing
+            .push(Message::GoAway(goaway))
+            .map_err(|_| SessionError::Internal)
+    }
+}
+
 impl Session {
     /// Stable identity shared by this session and both of its roles.
     pub fn session_id(&self) -> &SessionId {
         self.request_id.session_id()
+    }
+
+    /// Get a [`GoAwaySender`] for this session.
+    pub fn go_away_sender(&self) -> GoAwaySender {
+        GoAwaySender {
+            outgoing: self.outgoing.clone(),
+            request_id: self.request_id.clone(),
+        }
     }
 
     const MAX_CONNECTION_PATH_LEN: usize = 1024;
@@ -2299,6 +2337,38 @@ pub(crate) mod test_support {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn go_away_sender_writes_goaway_with_uri_to_control_stream() {
+        let (peer, local) = test_support::loopback_session_pair().await;
+        let (queue_tx, queue_rx) = Queue::default().split();
+        let request_id = RequestId::new(1, 0);
+        request_id.validate_incoming(0).unwrap();
+        let mut sender = GoAwaySender {
+            outgoing: queue_tx,
+            request_id,
+        };
+
+        let control = Writer::new(local.open_uni().await.unwrap());
+        let send = tokio::spawn(Session::run_send(
+            control,
+            queue_rx,
+            None,
+            Default::default(),
+        ));
+        sender
+            .send("moq://hub.example:4443", std::time::Duration::from_secs(9))
+            .unwrap();
+
+        let mut reader = Reader::new(peer.accept_uni().await.unwrap());
+        let msg: Message = tokio::time::timeout(std::time::Duration::from_secs(2), reader.decode())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(msg, Message::GoAway(m)
+            if m.uri.0 == "moq://hub.example:4443" && m.timeout == 9000 && m.request_id == Some(2)));
+        send.abort();
+    }
+
     async fn open_publish_namespace_request(
         peer: &web_transport::Session,
         request_id: u64,
@@ -3087,6 +3157,8 @@ mod tests {
         .is_none());
         assert!(Message::GoAway(message::GoAway {
             uri: crate::coding::SessionUri(String::new()),
+            timeout: 0,
+            request_id: None,
         })
         .response_target_id()
         .is_none());

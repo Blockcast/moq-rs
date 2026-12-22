@@ -99,6 +99,16 @@ impl RequestId {
         }
     }
 
+    /// The smallest peer request ID that has not been received, as GOAWAY reports it.
+    pub fn first_unseen_incoming(&self) -> Result<u64, SessionError> {
+        let recv = self.inner.recv.lock().map_err(|_| SessionError::Internal)?;
+        let mut id = recv.expected_parity;
+        while recv.seen.contains(&id) {
+            id += 2;
+        }
+        Ok(id)
+    }
+
     /// Validate an incoming request ID from the peer.
     ///
     /// Draft-18 §10.1: checks correct parity and rejects duplicates.
@@ -189,6 +199,15 @@ mod tests {
         ids.validate_incoming(4).unwrap();
         ids.validate_incoming(0).unwrap();
         ids.validate_incoming(2).unwrap();
+    }
+
+    #[test]
+    fn first_unseen_incoming_is_the_lowest_gap() {
+        let ids = server_ids();
+        assert_eq!(ids.first_unseen_incoming().unwrap(), 0);
+        ids.validate_incoming(0).unwrap();
+        ids.validate_incoming(4).unwrap();
+        assert_eq!(ids.first_unseen_incoming().unwrap(), 2);
     }
 
     #[test]
