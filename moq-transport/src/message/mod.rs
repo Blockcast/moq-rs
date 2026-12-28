@@ -271,6 +271,35 @@ mod tests {
         assert_eq!(msg.sequenced_request_id(), None);
     }
 
+    /// The exact catalog SUBSCRIBE the dual-stack relay puts on the wire, copied
+    /// from `test_catalog_subscribe_matches_hang_draft16_canonical_wire` in
+    /// pim-multicast-gateway (`packages/dual-stack-relay/src/protocol/messages.rs`).
+    /// The two must be updated together.
+    #[test]
+    fn dual_stack_relay_catalog_subscribe_decodes_with_absolute_start() {
+        let mut wire: &[u8] = &[
+            0x03, 0x00, 0x29, 0x01, 0x01, 0x0d, b's', b'o', b'l', b'a', b'n', b'a', b'-', b's',
+            b'h', b'r', b'e', b'd', b's', 0x0c, b'c', b'a', b't', b'a', b'l', b'o', b'g', b'.',
+            b'j', b's', b'o', b'n', 0x04, 0x10, 0x01, 0x10, 0x00, 0x01, 0x03, 0x03, 0x00, 0x00,
+            0x01, 0x02,
+        ];
+        let Message::Subscribe(subscribe) = Message::decode(&mut wire).unwrap() else {
+            panic!("expected SUBSCRIBE");
+        };
+        assert!(wire.is_empty());
+        assert_eq!(subscribe.track_name, "catalog.json".into());
+        let keys: Vec<u64> = subscribe.params.0.iter().map(|kvp| kvp.key).collect();
+        assert_eq!(keys, [0x10, 0x20, 0x21, 0x22]);
+        assert_eq!(
+            subscribe.params.subscription_filter().unwrap(),
+            Some(SubscriptionFilter {
+                filter_type: FilterType::AbsoluteStart,
+                start_location: Some(Location::new(0, 0)),
+                end_group_id: None,
+            })
+        );
+    }
+
     #[test]
     fn sequenced_request_id_covers_all_request_start_messages() {
         assert_sequenced(
