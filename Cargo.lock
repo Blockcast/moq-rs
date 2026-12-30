@@ -3599,8 +3599,6 @@ dependencies = [
 [[package]]
 name = "web-transport"
 version = "0.10.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "23c3f78eca5afa10eb7b8ab64b4e5e521a006f0cbd88de09e44d55ef37e8855a"
 dependencies = [
  "bytes",
  "thiserror 2.0.17",

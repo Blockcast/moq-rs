@@ -1810,6 +1810,7 @@ impl Subscriber {
         &self,
         origin: TrackOrigin,
         header: &data::SubgroupHeader,
+        stream_id: Option<u64>,
     ) -> Result<serve::SubgroupWriter, SessionError> {
         match origin {
             TrackOrigin::Subscribe(subscribe_id) => {
@@ -1820,7 +1821,7 @@ impl Subscriber {
                         subscribe_id, header.track_alias
                     ))
                 })?;
-                Ok(recv.subgroup(header.clone())?)
+                Ok(recv.subgroup(header.clone(), stream_id)?)
             }
             TrackOrigin::Publish(publish_id) => {
                 let mut map = self
@@ -1833,7 +1834,7 @@ impl Subscriber {
                         publish_id, header.track_alias
                     ))
                 })?;
-                Ok(recv.subgroup(header.clone())?)
+                Ok(recv.subgroup(header.clone(), stream_id)?)
             }
         }
     }
@@ -2122,7 +2123,7 @@ impl Subscriber {
                     subgroup_header.subgroup_id = Some(current_object_id);
                 }
 
-                subgroup.set(self.open_subgroup_writer(origin, &subgroup_header)?);
+                subgroup.set(self.open_subgroup_writer(origin, &subgroup_header, Some(reader.stream_id()))?);
             }
 
             // Log subgroup object parsed/received
@@ -3098,15 +3099,19 @@ mod tests {
         let send = send_test_subgroup(&peer_session, 42, &[7, 1, 2]);
         let receive = async {
             let stream = receiver_session.accept_uni().await.unwrap();
+            let id = stream.id();
             Subscriber::recv_stream(subscriber, stream).await.unwrap();
+            id
         };
-        tokio::join!(send, receive);
+        let (_, stream_id) = tokio::join!(send, receive);
 
         let serve::TrackReaderMode::Subgroups(mut subgroups) = track_reader.mode().await.unwrap()
         else {
             panic!("expected subgroup delivery");
         };
         let mut subgroup = subgroups.next().await.unwrap().unwrap();
+        // BLO-67662: the reader reports the QUIC stream the subgroup arrived on.
+        assert_eq!(subgroup.stream_id(), Some(stream_id));
         for expected_object_id in [7, 9, 12] {
             let mut object = subgroup.next().await.unwrap().unwrap();
             assert_eq!(object.object_id, expected_object_id);
@@ -3956,7 +3961,7 @@ mod tests {
                 group_id: 0,
                 subgroup_id: Some(0),
                 publisher_priority: 128,
-            })
+            }, None)
             .unwrap();
         drop(subgroup_writer);
 

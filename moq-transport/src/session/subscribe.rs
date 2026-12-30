@@ -592,6 +592,7 @@ impl SubscribeRecv {
     pub fn subgroup(
         &mut self,
         header: data::SubgroupHeader,
+        stream_id: Option<u64>,
     ) -> Result<serve::SubgroupWriter, ServeError> {
         let writer = self.writer.take().ok_or(ServeError::Done)?;
 
@@ -624,6 +625,7 @@ impl SubscribeRecv {
                 has_properties: header.header_type.has_properties(),
                 end_of_group: header.header_type.end_of_group(),
                 first_object: header.header_type.begins_with_first_object(),
+                stream_id,
             },
         ) {
             Ok(writer) => writer,
@@ -767,7 +769,7 @@ mod tests {
                 group_id: 0,
                 subgroup_id: Some(1),
                 publisher_priority: 128,
-            })
+            }, None)
             .unwrap();
         for object_id in [3, 5] {
             let mut object = one.create_with_id(object_id, 1, None).unwrap();
@@ -791,7 +793,7 @@ mod tests {
                 group_id: 0,
                 subgroup_id: None,
                 publisher_priority: 128,
-            })
+            }, None)
             .unwrap();
         for object_id in [4, 6] {
             let mut object = zero.create_with_id(object_id, 1, None).unwrap();

@@ -16,6 +16,11 @@ pub struct Reader {
 }
 
 impl Reader {
+    /// QUIC stream index of the underlying stream (BLO-67662).
+    pub fn stream_id(&self) -> u64 {
+        self.stream.id()
+    }
+
     pub fn new(stream: web_transport::RecvStream) -> Self {
         Self {
             stream,

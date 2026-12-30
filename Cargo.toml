@@ -24,3 +24,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # Use debug symbols in production until things are more stable
 [profile.release]
 debug = true
+
+# Upstream web-transport 0.10.4 plus `RecvStream::id()` (BLO-67662); drop once a
+# released facade exposes the stream ID.
+[patch.crates-io]
+web-transport = { path = "patches/web-transport" }

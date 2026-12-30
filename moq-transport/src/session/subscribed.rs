@@ -1401,7 +1401,8 @@ mod tests {
                         has_properties: false,
                         end_of_group,
                         first_object: true,
-                    },
+                    ..serve::SubgroupStreamMetadata::default()
+                },
                 )
                 .unwrap();
             for object_id in object_ids {
@@ -1504,7 +1505,8 @@ mod tests {
                         has_properties,
                         end_of_group: true,
                         first_object: true,
-                    },
+                    ..serve::SubgroupStreamMetadata::default()
+                },
                 )
                 .unwrap();
             if group_id == 0 {
@@ -2165,7 +2167,8 @@ mod tests {
                 has_properties: false,
                 end_of_group: true,
                 first_object: true,
-            });
+                    ..serve::SubgroupStreamMetadata::default()
+                });
             for object_id in [0, 5] {
                 let mut object = source.create_with_id(object_id, 1, None).unwrap();
                 object.write(Bytes::from(vec![object_id as u8])).unwrap();
@@ -2257,7 +2260,8 @@ mod tests {
             has_properties: false,
             end_of_group: true,
             first_object: true,
-        });
+                    ..serve::SubgroupStreamMetadata::default()
+                });
         let mut object = source.create_with_id(0, 1, None).unwrap();
         object.write(Bytes::from_static(b"x")).unwrap();
         drop(object);

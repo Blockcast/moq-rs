@@ -680,6 +680,9 @@ pub(crate) struct SubgroupStreamMetadata {
     pub has_properties: bool,
     pub end_of_group: bool,
     pub first_object: bool,
+    /// QUIC stream index the subgroup arrived on; `None` for locally created
+    /// subgroups. Lets a relay order groups across streams (BLO-67662).
+    pub stream_id: Option<u64>,
 }
 
 impl Default for SubgroupStreamMetadata {
@@ -692,6 +695,7 @@ impl Default for SubgroupStreamMetadata {
             // A locally created stream begins with the first Object published
             // in its subgroup. Relay receive paths supply explicit metadata.
             first_object: true,
+            stream_id: None,
         }
     }
 }
@@ -918,6 +922,11 @@ impl SubgroupReader {
     pub fn latest(&self) -> Option<u64> {
         let state = self.state.lock();
         state.objects.last().map(|o| o.object_id)
+    }
+
+    /// QUIC stream index this subgroup was received on, if it was received.
+    pub fn stream_id(&self) -> Option<u64> {
+        self.state.lock().metadata.stream_id
     }
 
     pub(crate) fn metadata(&self) -> SubgroupStreamMetadata {
