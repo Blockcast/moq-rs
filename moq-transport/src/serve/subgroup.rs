@@ -288,6 +288,22 @@ impl SubgroupsWriter {
         self.create_inner(subgroup, SubgroupStreamMetadata::default(), false)
     }
 
+    /// Create a subgroup as if it had been received on QUIC stream `stream_id`,
+    /// for bridges and tests that feed a track without a transport (BLO-67662).
+    pub fn create_received(
+        &mut self,
+        subgroup: Subgroup,
+        stream_id: u64,
+    ) -> Result<SubgroupWriter, ServeError> {
+        self.create_with_metadata(
+            subgroup,
+            SubgroupStreamMetadata {
+                stream_id: Some(stream_id),
+                ..SubgroupStreamMetadata::default()
+            },
+        )
+    }
+
     pub(crate) fn create_with_metadata(
         &mut self,
         subgroup: Subgroup,
