@@ -5,8 +5,8 @@
 name: pr
 
 on:
+  # No base-branch filter: a stacked PR needs the same checks as one targeting main.
   pull_request:
-    branches: ["main"]
 
 env:
   CARGO_TERM_COLOR: always
@@ -30,6 +30,8 @@ jobs:
       # Install Rust with clippy/rustfmt
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
+          # A new stable release adds warnings, and this action makes them errors.
+          toolchain: 1.96.0
           components: clippy, rustfmt
 
       # Make sure u guys don't write bad code

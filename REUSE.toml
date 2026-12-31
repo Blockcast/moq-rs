@@ -44,6 +44,7 @@ path = [
   "deploy/MLOG_SETUP.md",
   "deploy/QLOG_SETUP.md",
   "flake.lock",
+  "AGENTS.md",
 ]
 SPDX-FileCopyrightText = "2024-2026 Cloudflare Inc., Luke Curley, Mike English and contributors"
 SPDX-License-Identifier = "MIT OR Apache-2.0"
@@ -56,4 +57,10 @@ path = [
   "moq-relay-ietf/fuzz/seeds/**",
 ]
 SPDX-FileCopyrightText = "2026 Cloudflare Inc."
+SPDX-License-Identifier = "MIT OR Apache-2.0"
+
+# Vendored from https://github.com/moq-dev/web-transport
+[[annotations]]
+path = "patches/web-transport/**"
+SPDX-FileCopyrightText = "2023 Luke Curley and contributors"
 SPDX-License-Identifier = "MIT OR Apache-2.0"

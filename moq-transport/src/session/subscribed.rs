@@ -1401,6 +1401,7 @@ mod tests {
                         has_properties: false,
                         end_of_group,
                         first_object: true,
+                        stream_id: None,
                     },
                 )
                 .unwrap();
@@ -1504,6 +1505,7 @@ mod tests {
                         has_properties,
                         end_of_group: true,
                         first_object: true,
+                        stream_id: None,
                     },
                 )
                 .unwrap();
@@ -2165,6 +2167,7 @@ mod tests {
                 has_properties: false,
                 end_of_group: true,
                 first_object: true,
+                stream_id: None,
             });
             for object_id in [0, 5] {
                 let mut object = source.create_with_id(object_id, 1, None).unwrap();
@@ -2257,6 +2260,7 @@ mod tests {
             has_properties: false,
             end_of_group: true,
             first_object: true,
+            stream_id: None,
         });
         let mut object = source.create_with_id(0, 1, None).unwrap();
         object.write(Bytes::from_static(b"x")).unwrap();

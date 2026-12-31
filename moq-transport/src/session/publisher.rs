@@ -639,6 +639,9 @@ impl Publisher {
 
                 let result = loop {
                     tokio::select! {
+                        // A peer that rejects the PUBLISH also stops this stream. Its
+                        // REQUEST_ERROR has to win, or the caller sees `Cancel`.
+                        biased;
                         // Messages we write on our own request stream
                         // (PUBLISH_DONE). Draft-18 omits the Request ID here.
                         outgoing = stream_rx.recv() => {

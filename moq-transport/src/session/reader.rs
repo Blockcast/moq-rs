@@ -23,6 +23,10 @@ impl Reader {
         }
     }
 
+    pub fn stream_id(&self) -> u64 {
+        self.stream.id()
+    }
+
     pub async fn decode<T: Decode>(&mut self) -> Result<T, SessionError> {
         tracing::trace!(
             "[READER] decode: attempting to decode {} (buffer_len={})",

@@ -3565,18 +3565,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "web-streams"
-version = "0.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "15c4d5dbf19463c4b65e974303d453cc11991873c7a4a4953214f791d73303a2"
-dependencies = [
- "thiserror 2.0.17",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
-]
-
-[[package]]
 name = "web-sys"
 version = "0.3.98"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3599,14 +3587,11 @@ dependencies = [
 [[package]]
 name = "web-transport"
 version = "0.10.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "23c3f78eca5afa10eb7b8ab64b4e5e521a006f0cbd88de09e44d55ef37e8855a"
 dependencies = [
  "bytes",
  "thiserror 2.0.17",
  "url",
  "web-transport-quinn",
- "web-transport-wasm",
 ]
 
 [[package]]
@@ -3650,22 +3635,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cb67841c4a481ca3c1412ee4c9f463987401991e1ddc000903df2124f3dc85e9"
 dependencies = [
  "bytes",
-]
-
-[[package]]
-name = "web-transport-wasm"
-version = "0.5.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1ee22c228309b45651038d975a9f3c041525e9f2cc0f6c3bd8753a110804df11"
-dependencies = [
- "bytes",
- "js-sys",
- "thiserror 2.0.17",
- "url",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-streams",
- "web-sys",
 ]
 
 [[package]]
