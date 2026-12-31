@@ -24,3 +24,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # Use debug symbols in production until things are more stable
 [profile.release]
 debug = true
+
+# Adds RecvStream::id(), which no release has; crates that depend on moq-transport need it too.
+[patch.crates-io]
+web-transport = { path = "patches/web-transport" }

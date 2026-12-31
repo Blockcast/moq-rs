@@ -1810,6 +1810,7 @@ impl Subscriber {
         &self,
         origin: TrackOrigin,
         header: &data::SubgroupHeader,
+        stream_id: u64,
     ) -> Result<serve::SubgroupWriter, SessionError> {
         match origin {
             TrackOrigin::Subscribe(subscribe_id) => {
@@ -1820,7 +1821,7 @@ impl Subscriber {
                         subscribe_id, header.track_alias
                     ))
                 })?;
-                Ok(recv.subgroup(header.clone())?)
+                Ok(recv.subgroup(header.clone(), stream_id)?)
             }
             TrackOrigin::Publish(publish_id) => {
                 let mut map = self
@@ -1833,7 +1834,7 @@ impl Subscriber {
                         publish_id, header.track_alias
                     ))
                 })?;
-                Ok(recv.subgroup(header.clone())?)
+                Ok(recv.subgroup(header.clone(), stream_id)?)
             }
         }
     }
@@ -2122,7 +2123,11 @@ impl Subscriber {
                     subgroup_header.subgroup_id = Some(current_object_id);
                 }
 
-                subgroup.set(self.open_subgroup_writer(origin, &subgroup_header)?);
+                subgroup.set(self.open_subgroup_writer(
+                    origin,
+                    &subgroup_header,
+                    reader.stream_id(),
+                )?);
             }
 
             // Log subgroup object parsed/received
@@ -3098,19 +3103,55 @@ mod tests {
         let send = send_test_subgroup(&peer_session, 42, &[7, 1, 2]);
         let receive = async {
             let stream = receiver_session.accept_uni().await.unwrap();
+            let stream_id = stream.id();
             Subscriber::recv_stream(subscriber, stream).await.unwrap();
+            stream_id
         };
-        tokio::join!(send, receive);
+        let (_, stream_id) = tokio::join!(send, receive);
 
         let serve::TrackReaderMode::Subgroups(mut subgroups) = track_reader.mode().await.unwrap()
         else {
             panic!("expected subgroup delivery");
         };
         let mut subgroup = subgroups.next().await.unwrap().unwrap();
+        assert_eq!(subgroup.stream_id(), Some(stream_id));
         for expected_object_id in [7, 9, 12] {
             let mut object = subgroup.next().await.unwrap().unwrap();
             assert_eq!(object.object_id, expected_object_id);
             assert_eq!(object.read_all().await.unwrap().as_ref(), &[0]);
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn published_subgroups_report_their_stream_index() {
+        let (receiver_session, peer_session) = loopback_raw_session_pair().await;
+        let mut subscriber = test_subscriber(receiver_session.clone());
+        subscriber
+            .recv_publish(&message::Publish {
+                id: 1,
+                track_namespace: TrackNamespace::from_utf8_path("test/ns"),
+                track_name: "video".into(),
+                track_alias: 42,
+                params: Default::default(),
+                track_extensions: Default::default(),
+            })
+            .unwrap();
+        let mut publish = subscriber.publish_received().await.unwrap();
+        let track_reader = publish.take_reader().unwrap();
+        for _ in 0..2 {
+            tokio::join!(
+                send_test_subgroup(&peer_session, 42, &[0]),
+                receive_subgroup_stream(&receiver_session, &subscriber),
+            );
+        }
+
+        let serve::TrackReaderMode::Subgroups(mut subgroups) = track_reader.mode().await.unwrap()
+        else {
+            panic!("expected subgroup delivery");
+        };
+        for stream_id in [0, 1] {
+            let subgroup = subgroups.next().await.unwrap().unwrap();
+            assert_eq!(subgroup.stream_id(), Some(stream_id));
         }
     }
 
@@ -3950,13 +3991,16 @@ mod tests {
             .unwrap()
             .get_mut(&1)
             .unwrap()
-            .subgroup(data::SubgroupHeader {
-                header_type: data::StreamHeaderType::SubgroupIdDefaultPriorityFirstObject,
-                track_alias: 7,
-                group_id: 0,
-                subgroup_id: Some(0),
-                publisher_priority: 128,
-            })
+            .subgroup(
+                data::SubgroupHeader {
+                    header_type: data::StreamHeaderType::SubgroupIdDefaultPriorityFirstObject,
+                    track_alias: 7,
+                    group_id: 0,
+                    subgroup_id: Some(0),
+                    publisher_priority: 128,
+                },
+                3,
+            )
             .unwrap();
         drop(subgroup_writer);
 
@@ -3964,7 +4008,9 @@ mod tests {
         else {
             panic!("expected subgroup delivery");
         };
-        assert_eq!(subgroups.next().await.unwrap().unwrap().priority, 200);
+        let subgroup = subgroups.next().await.unwrap().unwrap();
+        assert_eq!(subgroup.priority, 200);
+        assert_eq!(subgroup.stream_id(), Some(3));
     }
 
     /// A second PUBLISH for a track we already subscribe to is rejected as a

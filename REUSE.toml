@@ -58,3 +58,9 @@ path = [
 ]
 SPDX-FileCopyrightText = "2026 Cloudflare Inc."
 SPDX-License-Identifier = "MIT OR Apache-2.0"
+
+# Vendored from https://github.com/moq-dev/web-transport
+[[annotations]]
+path = "patches/web-transport/**"
+SPDX-FileCopyrightText = "2023 Luke Curley and contributors"
+SPDX-License-Identifier = "MIT OR Apache-2.0"

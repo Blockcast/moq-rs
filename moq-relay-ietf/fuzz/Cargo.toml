@@ -28,3 +28,7 @@ bench = false
 
 # Excluded from the workspace: cargo-fuzz manages its own workspace.
 [workspace]
+
+# The parent workspace's patch does not apply here.
+[patch.crates-io]
+web-transport = { path = "../../patches/web-transport" }

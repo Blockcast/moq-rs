@@ -288,6 +288,23 @@ impl SubgroupsWriter {
         self.create_inner(subgroup, SubgroupStreamMetadata::default(), false)
     }
 
+    /// Create a subgroup as if it had been received on the QUIC stream with index `stream_id`,
+    /// for callers that feed a track without a transport.
+    pub fn create_received(
+        &mut self,
+        subgroup: Subgroup,
+        stream_id: u64,
+    ) -> Result<SubgroupWriter, ServeError> {
+        self.create_inner(
+            subgroup,
+            SubgroupStreamMetadata {
+                stream_id: Some(stream_id),
+                ..Default::default()
+            },
+            false,
+        )
+    }
+
     pub(crate) fn create_with_metadata(
         &mut self,
         subgroup: Subgroup,
@@ -680,6 +697,7 @@ pub(crate) struct SubgroupStreamMetadata {
     pub has_properties: bool,
     pub end_of_group: bool,
     pub first_object: bool,
+    pub stream_id: Option<u64>,
 }
 
 impl Default for SubgroupStreamMetadata {
@@ -692,6 +710,7 @@ impl Default for SubgroupStreamMetadata {
             // A locally created stream begins with the first Object published
             // in its subgroup. Relay receive paths supply explicit metadata.
             first_object: true,
+            stream_id: None,
         }
     }
 }
@@ -918,6 +937,12 @@ impl SubgroupReader {
     pub fn latest(&self) -> Option<u64> {
         let state = self.state.lock();
         state.objects.last().map(|o| o.object_id)
+    }
+
+    /// The index of the QUIC stream this subgroup was received on, or `None` if it was created
+    /// locally. Within one session, a higher index means that the peer opened the stream later.
+    pub fn stream_id(&self) -> Option<u64> {
+        self.metadata().stream_id
     }
 
     pub(crate) fn metadata(&self) -> SubgroupStreamMetadata {
@@ -1212,6 +1237,34 @@ mod tests {
     fn locally_created_subgroup_begins_with_first_object() {
         let (_writer, reader) = subgroup();
         assert!(reader.metadata().first_object);
+        assert_eq!(reader.stream_id(), None);
+    }
+
+    #[tokio::test]
+    async fn received_subgroup_reports_its_stream() {
+        let (mut writer, mut reader) = subgroups();
+        let _subgroup = writer
+            .create_received(
+                Subgroup {
+                    group_id: 0,
+                    subgroup_id: 0,
+                    priority: 128,
+                },
+                3,
+            )
+            .unwrap();
+        let subgroup = reader.next().await.unwrap().unwrap();
+        assert_eq!(subgroup.stream_id(), Some(3));
+
+        let again = Subgroup {
+            group_id: 0,
+            subgroup_id: 0,
+            priority: 128,
+        };
+        assert!(matches!(
+            writer.create_received(again, 4),
+            Err(ServeError::Duplicate)
+        ));
     }
 
     #[tokio::test]

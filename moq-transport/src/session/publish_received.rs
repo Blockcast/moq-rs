@@ -314,6 +314,7 @@ impl PublishReceivedRecv {
     pub fn subgroup(
         &mut self,
         header: data::SubgroupHeader,
+        stream_id: u64,
     ) -> Result<serve::SubgroupWriter, ServeError> {
         let writer = self.writer.take().ok_or(ServeError::Done)?;
 
@@ -344,6 +345,7 @@ impl PublishReceivedRecv {
                 has_properties: header.header_type.has_properties(),
                 end_of_group: header.header_type.end_of_group(),
                 first_object: header.header_type.begins_with_first_object(),
+                stream_id: Some(stream_id),
             },
         ) {
             Ok(writer) => writer,
@@ -647,7 +649,7 @@ mod tests {
             "the writer must stay alive while an announced stream is outstanding"
         );
         recv.note_stream_received();
-        recv.subgroup(subgroup_header(0))
+        recv.subgroup(subgroup_header(0), 0)
             .expect("a stream announced by Stream Count must still be written");
         assert!(
             recv.writer.is_some(),
@@ -835,7 +837,7 @@ mod tests {
             recv.writer.is_some(),
             "the writer must survive so the in-flight Object can be written"
         );
-        recv.subgroup(subgroup_header(0))
+        recv.subgroup(subgroup_header(0), 0)
             .expect("the in-flight stream can still be written");
 
         assert!(recv.note_stream_finished(), "closing the stream ends it");
