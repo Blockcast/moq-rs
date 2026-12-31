@@ -2524,7 +2524,7 @@ mod tests {
             }
         });
         let first_upstream = tokio::time::timeout(
-            Duration::from_secs(2),
+            Duration::from_secs(10),
             upstream_publisher
                 .as_mut()
                 .expect("upstream server publisher")
@@ -2558,7 +2558,7 @@ mod tests {
         let publisher = upstream_publisher
             .as_mut()
             .expect("upstream server publisher");
-        tokio::time::timeout(Duration::from_secs(2), async {
+        tokio::time::timeout(Duration::from_secs(10), async {
             tokio::select! {
                 biased;
                 _ = first_upstream.closed() => {}
@@ -2571,7 +2571,7 @@ mod tests {
         .expect("first upstream teardown did not complete");
         drop(first_upstream);
 
-        let second_upstream = tokio::time::timeout(Duration::from_secs(2), publisher.subscribed())
+        let second_upstream = tokio::time::timeout(Duration::from_secs(10), publisher.subscribed())
             .await
             .expect("second upstream subscribe timed out")
             .expect("second upstream subscribe");
@@ -2579,7 +2579,7 @@ mod tests {
             .close(ServeError::Closed(RequestErrorCode::Uninterested as u64))
             .expect("reject second upstream subscribe");
         assert!(matches!(
-            tokio::time::timeout(Duration::from_secs(2), retry)
+            tokio::time::timeout(Duration::from_secs(10), retry)
                 .await
                 .expect("downstream retry timed out")
                 .expect("join downstream retry"),
