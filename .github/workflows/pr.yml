@@ -5,8 +5,8 @@
 name: pr
 
 on:
+  # No base-branch filter: a stacked PR needs the same checks as one targeting main.
   pull_request:
-    branches: ["main", "blo-63332-goaway-fc261bf"]
 
 env:
   CARGO_TERM_COLOR: always
