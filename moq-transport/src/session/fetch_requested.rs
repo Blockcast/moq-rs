@@ -684,12 +684,14 @@ impl FetchStreamWriter {
                         }
                     }
                     Err(crate::coding::DecodeError::More(needed)) => {
-                        if partial.is_empty() {
-                            partial.extend_from_slice(&chunk);
-                            chunk.clear();
+                        let part = if partial.is_empty() {
+                            chunk.split_to(chunk.len())
                         } else {
-                            let take = needed.max(1).min(chunk.len());
-                            partial.extend_from_slice(&chunk.split_to(take));
+                            chunk.split_to(needed.max(1).min(chunk.len()))
+                        };
+                        if let Err(err) = buffer_header(&mut partial, &part) {
+                            self.reset.set(DataStreamResetCode::MalformedTrack);
+                            return Err(err.into());
                         }
                     }
                     Err(err) => {
@@ -749,8 +751,31 @@ impl FetchReset {
     }
 }
 
+/// Upper bound on a buffered entry header. A KVP value is at most `u16::MAX`
+/// bytes, so any header we send fits; a larger one only comes from a faulty or
+/// hostile upstream.
+const MAX_BUFFERED_ENTRY_HEADER: usize = 128 * 1024;
+
+fn buffer_header(partial: &mut BytesMut, data: &[u8]) -> Result<(), ServeError> {
+    if partial.len() + data.len() > MAX_BUFFERED_ENTRY_HEADER {
+        return Err(ServeError::Size);
+    }
+    partial.extend_from_slice(data);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn oversized_entry_header_is_refused() {
+        let mut partial = BytesMut::new();
+        assert!(buffer_header(&mut partial, &vec![0; MAX_BUFFERED_ENTRY_HEADER]).is_ok());
+        assert!(matches!(
+            buffer_header(&mut partial, &[0]),
+            Err(ServeError::Size)
+        ));
+    }
+
     use crate::{
         coding::{Location, TrackNamespace},
         message::{Fetch, FetchType, StandaloneFetch},
