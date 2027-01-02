@@ -18,6 +18,11 @@ use std::fmt;
 /// Smallest possible encoded extension KVP: one-byte delta plus one-byte value.
 const MIN_EXTENSION_KVP_WIRE_LEN: usize = 2;
 
+/// Most bytes of extension headers that one object may carry. The draft sets no
+/// limit. A receiver has to buffer all of them before it can decode them, so
+/// without one the sender decides how much memory that takes.
+const MAX_EXTENSION_HEADERS_LEN: usize = 128 * 1024;
+
 /// A length-prefixed sequence of delta-encoded Key-Value-Pairs used for
 /// data-plane object extension headers.
 ///
@@ -66,6 +71,11 @@ impl Decode for ExtensionHeaders {
         // Extension headers are byte-length prefixed (unlike KeyValuePairs which
         // are count-prefixed).
         let length = usize::decode(r)?;
+        if length > MAX_EXTENSION_HEADERS_LEN {
+            return Err(DecodeError::FieldBoundsExceeded(
+                "ExtensionHeaders".to_string(),
+            ));
+        }
         Self::decode_remaining(r, length)?;
 
         if length == 0 {
@@ -109,6 +119,12 @@ impl Encode for ExtensionHeaders {
             for kvp in &sorted {
                 prev = kvp.encode_with_prev(&mut tmp, prev)?;
             }
+        }
+
+        if tmp.len() > MAX_EXTENSION_HEADERS_LEN {
+            return Err(EncodeError::FieldBoundsExceeded(
+                "ExtensionHeaders".to_string(),
+            ));
         }
 
         // Write the byte-length prefix followed by the encoded pairs.
@@ -223,6 +239,47 @@ mod tests {
             decoded.get(100).unwrap().value,
             crate::coding::Value::IntValue(99)
         );
+    }
+
+    // ── limit ─────────────────────────────────────────────────────────────────
+
+    #[test]
+    fn too_long_is_refused_from_the_length_alone() {
+        let prefix = |length: usize| {
+            let mut buf = BytesMut::new();
+            length.encode(&mut buf).unwrap();
+            buf
+        };
+
+        assert!(matches!(
+            ExtensionHeaders::decode(&mut prefix(MAX_EXTENSION_HEADERS_LEN)),
+            Err(DecodeError::More(MAX_EXTENSION_HEADERS_LEN))
+        ));
+        assert!(matches!(
+            ExtensionHeaders::decode(&mut prefix(MAX_EXTENSION_HEADERS_LEN + 1)),
+            Err(DecodeError::FieldBoundsExceeded(_))
+        ));
+    }
+
+    #[test]
+    fn encode_has_the_same_limit_as_decode() {
+        // Each of the two pairs has 1 byte of delta and 4 of length beside its value.
+        let mut ext = ExtensionHeaders::new();
+        ext.set_bytesvalue(1, vec![0; u16::MAX as usize]);
+        ext.set_bytesvalue(
+            3,
+            vec![0; MAX_EXTENSION_HEADERS_LEN - u16::MAX as usize - 10],
+        );
+        let mut buf = BytesMut::new();
+        ext.encode(&mut buf).unwrap();
+        assert_eq!(buf.len(), 4 + MAX_EXTENSION_HEADERS_LEN);
+        assert_eq!(ExtensionHeaders::decode(&mut buf).unwrap(), ext);
+
+        ext.set_intvalue(4, 0);
+        assert!(matches!(
+            ext.encode(&mut buf),
+            Err(EncodeError::FieldBoundsExceeded(_))
+        ));
     }
 
     // ── empty ─────────────────────────────────────────────────────────────────
