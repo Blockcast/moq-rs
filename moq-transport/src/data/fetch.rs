@@ -543,6 +543,21 @@ mod tests {
         ));
     }
 
+    /// A caller buffers for as long as it gets `More`, so a header that is too
+    /// long has to fail at its length, not once all of it is there.
+    #[test]
+    fn too_long_extension_headers_fail_before_they_are_buffered() {
+        let mut buf = BytesMut::new();
+        let flags = flags::OBJECT_ID | flags::GROUP_ID | flags::PRIORITY | flags::EXTENSIONS;
+        flags.encode(&mut buf).unwrap();
+        buf.extend_from_slice(&[1, 1, 1]);
+        (1usize << 30).encode(&mut buf).unwrap();
+        assert!(matches!(
+            FetchObjectDecoder::new().decode(&buf),
+            Err(DecodeError::FieldBoundsExceeded(_))
+        ));
+    }
+
     #[test]
     fn short_buffer_leaves_cursor_and_state_untouched() {
         let mut encoder = FetchObjectEncoder::new();
