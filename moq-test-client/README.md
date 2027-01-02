@@ -52,6 +52,7 @@ moq-test-client --relay https://localhost:4443 --tls-disable-verify
 | `publish-namespace-done` | Send PUBLISH_NAMESPACE, then send PUBLISH_NAMESPACE_DONE |
 | `publish-track-only` | Publisher sends direct PUBLISH, receives PUBLISH_OK, then sends PUBLISH_DONE |
 | `publish-track-subscribe` | Publisher sends direct PUBLISH, subscriber subscribes to the exact track |
+| `catalog-echo` | Publisher serves a `catalog` object with a fresh nonce, subscriber reads the same bytes back through the relay. A function probe: run again and again, it tells whether objects get through. Give each prober one `--namespace-suffix` of its own |
 
 ## Running with moq-relay
 

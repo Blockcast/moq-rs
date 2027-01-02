@@ -16,7 +16,7 @@ use tokio::time::{timeout, Duration};
 use moq_native_ietf::quic;
 use moq_transport::{
     coding::{KeyValuePairs, TrackNamespace},
-    serve::{Track, TrackReaderMode, TrackWriter, Tracks},
+    serve::{Subgroup, Track, TrackReaderMode, TrackWriter, Tracks},
     session::Session,
 };
 
@@ -55,12 +55,26 @@ async fn connect(
     String,
     moq_transport::session::Transport,
 )> {
+    let (session, connection_id, transport, _closer) = connect_closable(args).await?;
+    Ok((session, connection_id, transport))
+}
+
+/// Like [`connect`], and also returns what closes the connection before the process exits
+async fn connect_closable(
+    args: &Args,
+) -> Result<(
+    web_transport::Session,
+    String,
+    moq_transport::session::Transport,
+    quic::EndpointCloser,
+)> {
     let tls = args.tls.load()?;
     let quic = quic::Endpoint::new(quic::Config::new(args.bind, None, tls)?)?;
+    let closer = quic.closer();
 
     let (session, connection_id, transport, _selected_version) =
         quic.client.connect(&args.relay, None).await?;
-    Ok((session, connection_id, transport))
+    Ok((session, connection_id, transport, closer))
 }
 
 /// Collected connection IDs from a test run
@@ -567,6 +581,127 @@ pub async fn test_subscribe_before_publish_namespace(args: &Args) -> Result<Test
             }
         };
 
+        Ok(cids)
+    })
+    .await
+    .context("test timed out")?
+}
+
+/// Catalog Echo
+///
+/// Publisher announces a namespace of its own and serves one `catalog` object with a fresh nonce; a second session
+/// subscribes to that track and must read the same bytes back. This is the function probe of a relay: two QUIC
+/// handshakes and one object through it. The track is a valid, empty catalog, because a relay may ask a publisher only
+/// for `catalog` and for the tracks the catalog names.
+pub async fn test_catalog_echo(args: &Args) -> Result<TestConnectionIds> {
+    timeout(TEST_TIMEOUT, async {
+        let mut cids = TestConnectionIds::default();
+
+        let (pub_session, pub_cid, pub_transport, pub_closer) = connect_closable(args)
+            .await
+            .context("publisher failed to connect")?;
+        cids.add(pub_cid);
+        let (pub_session, mut publisher, _) = Session::connect(pub_session, None, pub_transport)
+            .await
+            .context("publisher SETUP failed")?;
+
+        let (sub_session, sub_cid, sub_transport, sub_closer) = connect_closable(args)
+            .await
+            .context("subscriber failed to connect")?;
+        cids.add(sub_cid);
+        let (sub_session, _, mut subscriber) = Session::connect(sub_session, None, sub_transport)
+            .await
+            .context("subscriber SETUP failed")?;
+
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
+        let nonce = now.as_nanos();
+        let payload = Bytes::from(format!(r#"{{"version":1,"tracks":[],"nonce":"{nonce}"}}"#));
+        // A prober that runs all the time keeps one --namespace-suffix: no new name stays behind in the relay each time.
+        let namespace = test_namespace(args, "moq-test/echo");
+
+        let (mut pub_tracks, _, pub_reader) = Tracks::new(namespace.clone()).produce();
+        let catalog = pub_tracks
+            .create("catalog")
+            .ok_or_else(|| anyhow::anyhow!("failed to create publisher track"))?;
+        let mut subgroups = catalog
+            .subgroups()
+            .context("failed to enter subgroup mode")?;
+        // A new subscription starts after the objects that already exist, so the object is sent again and again.
+        let publish = async {
+            // Numbered from the clock, in milliseconds: under one name the next run's groups are new ones. The same object
+            // with another payload would make the track malformed (draft-16 section 2.4.2).
+            for group_id in now.as_millis() as u64.. {
+                let mut subgroup = subgroups
+                    .create(Subgroup {
+                        group_id,
+                        subgroup_id: 0,
+                        priority: 0,
+                    })
+                    .context("failed to create subgroup")?;
+                subgroup
+                    .write(payload.clone())
+                    .context("failed to write catalog object")?;
+                drop(subgroup);
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            Ok(())
+        };
+
+        let (mut sub_tracks, _, mut sub_reader) = Tracks::new(namespace.clone()).produce();
+        let sub_track = sub_tracks
+            .create("catalog")
+            .ok_or_else(|| anyhow::anyhow!("failed to create subscriber track"))?;
+        let received_track = sub_reader
+            .get_track_reader(&namespace, "catalog")
+            .ok_or_else(|| anyhow::anyhow!("failed to read subscriber track"))?;
+
+        let echo = async {
+            // The relay must know the namespace before the SUBSCRIBE arrives.
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let _subscribe = subscriber
+                .subscribe_open(sub_track)
+                .await
+                .context("SUBSCRIBE was rejected")?;
+            let mut subgroups = match received_track.mode().await.context("track mode failed")? {
+                TrackReaderMode::Subgroups(subgroups) => subgroups,
+                _ => anyhow::bail!("catalog arrived outside a subgroup"),
+            };
+            // The relay may still hold the last run's catalog and send that first.
+            while let Some(mut subgroup) = subgroups.next().await.context("subgroup failed")? {
+                while let Some(got) = subgroup.read_next().await.context("object failed")? {
+                    if got == payload {
+                        return Ok(());
+                    }
+                }
+            }
+            anyhow::bail!("the track ended without this run's object")
+        };
+
+        let result: Result<()> = tokio::select! {
+            res = echo => res,
+            res = publish => res,
+            res = publisher.publish_namespace(pub_reader) => {
+                res.context("PUBLISH_NAMESPACE failed")?;
+                anyhow::bail!("publisher finished before the echo");
+            }
+            res = pub_session.run() => {
+                res.context("publisher session error")?;
+                anyhow::bail!("publisher session ended before the echo");
+            }
+            res = sub_session.run() => {
+                res.context("subscriber session error")?;
+                anyhow::bail!("subscriber session ended before the echo");
+            }
+        };
+
+        // A process that exits right after the test exits before its CONNECTION_CLOSE is sent. The relay would keep the
+        // dead sessions, and the name, until they time out.
+        tokio::join!(
+            sub_closer.close_and_wait_idle(0, b"done"),
+            pub_closer.close_and_wait_idle(0, b"done"),
+        );
+
+        result?;
         Ok(cids)
     })
     .await
