@@ -87,6 +87,8 @@ pub enum TestCase {
     PublishTrackOnly,
     /// T0.8: Publisher sends PUBLISH for one track, subscriber receives it through relay routing
     PublishTrackSubscribe,
+    /// Publisher announces a namespace whose catalog holds a fresh nonce, subscriber reads it back through the relay
+    CatalogEcho,
 }
 
 impl TestCase {
@@ -100,6 +102,7 @@ impl TestCase {
             TestCase::PublishNamespaceDone,
             TestCase::PublishTrackOnly,
             TestCase::PublishTrackSubscribe,
+            TestCase::CatalogEcho,
         ]
     }
 
@@ -113,6 +116,7 @@ impl TestCase {
             TestCase::PublishNamespaceDone => "publish-namespace-done",
             TestCase::PublishTrackOnly => "publish-track-only",
             TestCase::PublishTrackSubscribe => "publish-track-subscribe",
+            TestCase::CatalogEcho => "catalog-echo",
         }
     }
 }
@@ -166,6 +170,7 @@ async fn run_test(args: &Args, test_case: TestCase) -> TestResult {
         TestCase::PublishNamespaceDone => scenarios::test_publish_namespace_done(args).await,
         TestCase::PublishTrackOnly => scenarios::test_publish_track_only(args).await,
         TestCase::PublishTrackSubscribe => scenarios::test_publish_track_subscribe(args).await,
+        TestCase::CatalogEcho => scenarios::test_catalog_echo(args).await,
     };
 
     let duration = start.elapsed();
